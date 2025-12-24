@@ -3,6 +3,7 @@
 
 
 from odoo import _, api, exceptions, fields, models
+from odoo.fields import Domain
 from odoo.exceptions import UserError
 from odoo.tools import float_compare
 
@@ -16,7 +17,7 @@ class AccountVoucherWizard(models.TransientModel):
         "account.journal",
         "Journal",
         required=True,
-        domain=[("type", "in", ("bank", "cash"))],
+        domain=Domain("type", "in", ("bank", "cash")),
     )
     journal_currency_id = fields.Many2one(
         "res.currency",

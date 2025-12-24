@@ -2,6 +2,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
 
 from odoo import models
+from odoo.fields import Domain
 
 
 class AccountMove(models.Model):
@@ -13,16 +14,18 @@ class AccountMove(models.Model):
         sale_orders = self.mapped("line_ids.sale_line_ids.order_id")
         all_payment_move_ids = sale_orders.mapped("account_payment_ids.move_id").ids
         all_payment_lines = self.env["account.move.line"].search(
-            [
-                ("move_id", "in", all_payment_move_ids),
-                (
-                    "account_id.account_type",
-                    "in",
-                    ("asset_receivable", "liability_payable"),
-                ),
-                ("reconciled", "=", False),
-                ("parent_state", "=", "posted"),
-            ]
+            Domain.AND(
+                [
+                    Domain("move_id", "in", all_payment_move_ids),
+                    Domain(
+                        "account_id.account_type",
+                        "in",
+                        ("asset_receivable", "liability_payable"),
+                    ),
+                    Domain("reconciled", "=", False),
+                    Domain("parent_state", "=", "posted"),
+                ]
+            )
         )
         for move in self:
             sale_order = move.mapped("line_ids.sale_line_ids.order_id")
