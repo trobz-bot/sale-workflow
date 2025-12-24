@@ -9,7 +9,10 @@
     "category": "Sales",
     "license": "AGPL-3",
     "summary": "Allow to add advance payments on sales and then use them on invoices",
-    "depends": ["sale"],
+    "depends": [
+        "sale",
+        "account",
+    ],
     "data": [
         "wizard/sale_advance_payment_wzd_view.xml",
         "views/sale_view.xml",

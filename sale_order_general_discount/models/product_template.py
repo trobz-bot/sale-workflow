@@ -1,6 +1,7 @@
 # Copyright 2021 - Pierre Verkest
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 from odoo import api, fields, models
+from odoo.osv.expression import Domain
 
 
 class ProductTemplate(models.Model):
@@ -18,7 +19,7 @@ class ProductTemplate(models.Model):
         templates = self.with_context(active_test=False).search(
             [("product_variant_ids.bypass_general_discount", operator, value)]
         )
-        return [("id", "in", templates.ids)]
+        return Domain([("id", "in", templates.ids)])
 
     @api.depends("product_variant_ids.bypass_general_discount")
     def _compute_bypass_general_discount(self):

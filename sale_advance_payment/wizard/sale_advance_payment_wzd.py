@@ -3,8 +3,8 @@
 
 
 from odoo import _, api, exceptions, fields, models
-from odoo.fields import Domain
 from odoo.exceptions import UserError
+from odoo.fields import Domain
 from odoo.tools import float_compare
 
 
