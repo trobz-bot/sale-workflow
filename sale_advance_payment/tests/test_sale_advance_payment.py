@@ -13,64 +13,56 @@ class TestSaleAdvancePayment(BaseCommon):
         super().setUpClass()
         cls.env = cls.env(context=dict(cls.env.context, tracking_disable=True))
 
-        # Partners
-        cls.res_partner_1 = cls.env["res.partner"].create({"name": "Wood Corner"})
-        cls.res_partner_address_1 = cls.env["res.partner"].create(
-            {"name": "Willie Burke", "parent_id": cls.res_partner_1.id}
-        )
-        cls.res_partner_2 = cls.env["res.partner"].create({"name": "Partner 12"})
-
-        # Products
-        cls.product_1 = cls.env["product.product"].create(
-            {"name": "Desk Combination", "invoice_policy": "order"}
-        )
-        cls.product_2 = cls.env["product.product"].create(
-            {"name": "Conference Chair", "invoice_policy": "order"}
-        )
-        cls.product_3 = cls.env["product.product"].create(
-            {"name": "Repair Services", "invoice_policy": "order"}
-        )
-
-        cls.tax = cls.env["account.tax"].create(
+        cls.company = cls.env.company
+        # Minimal accounting setup so tests do not rely on demo data
+        cls.receivable_account = cls.env["account.account"].create(
             {
-                "name": "Tax 15",
-                "type_tax_use": "sale",
-                "amount": 20,
+                "name": "Test Receivable",
+                "code": "RCV0001",
+                "account_type": "asset_receivable",
+                "reconcile": True,
+                "company_id": cls.company.id,
             }
         )
-
-        # Sale Order
-        cls.sale_order_1 = cls.env["sale.order"].create(
-            {"partner_id": cls.res_partner_1.id}
-        )
-        cls.order_line_1 = cls.env["sale.order.line"].create(
+        cls.payable_account = cls.env["account.account"].create(
             {
-                "order_id": cls.sale_order_1.id,
-                "product_id": cls.product_1.id,
-                "product_uom": cls.product_1.uom_id.id,
-                "product_uom_qty": 10.0,
-                "price_unit": 100.0,
-                "tax_id": cls.tax,
+                "name": "Test Payable",
+                "code": "PYB0001",
+                "account_type": "liability_payable",
+                "reconcile": True,
+                "company_id": cls.company.id,
             }
         )
-        cls.order_line_2 = cls.env["sale.order.line"].create(
+        cls.revenue_account = cls.env["account.account"].create(
             {
-                "order_id": cls.sale_order_1.id,
-                "product_id": cls.product_2.id,
-                "product_uom": cls.product_2.uom_id.id,
-                "product_uom_qty": 25.0,
-                "price_unit": 40.0,
-                "tax_id": cls.tax,
+                "name": "Test Revenue",
+                "code": "REV0001",
+                "account_type": "income",
+                "company_id": cls.company.id,
             }
         )
-        cls.order_line_3 = cls.env["sale.order.line"].create(
+        cls.expense_account = cls.env["account.account"].create(
             {
-                "order_id": cls.sale_order_1.id,
-                "product_id": cls.product_3.id,
-                "product_uom": cls.product_3.uom_id.id,
-                "product_uom_qty": 20.0,
-                "price_unit": 50.0,
-                "tax_id": cls.tax,
+                "name": "Test Expense",
+                "code": "EXP0001",
+                "account_type": "expense",
+                "company_id": cls.company.id,
+            }
+        )
+        cls.bank_account = cls.env["account.account"].create(
+            {
+                "name": "Bank Account",
+                "code": "BNK0001",
+                "account_type": "asset_cash",
+                "company_id": cls.company.id,
+            }
+        )
+        cls.cash_account = cls.env["account.account"].create(
+            {
+                "name": "Cash Account",
+                "code": "CSH0001",
+                "account_type": "asset_cash",
+                "company_id": cls.company.id,
             }
         )
 
@@ -84,23 +76,151 @@ class TestSaleAdvancePayment(BaseCommon):
         if not cls.currency_euro.active:
             cls.currency_euro.active = True
             cls.active_euro = True
-        cls.currency_usd = cls.env["res.currency"].search([("name", "=", "USD")])
+        cls.company.currency_id = cls.currency_euro
+        cls.currency_usd = (
+            cls.env["res.currency"]
+            .with_context(active_test=False)
+            .search([("name", "=", "USD")])
+        )
+        if not cls.currency_usd.active:
+            cls.currency_usd.active = True
         cls.currency_rate = cls.env["res.currency.rate"].search(
             [
                 ("currency_id", "=", cls.currency_usd.id),
                 ("name", "=", fields.Date.today()),
+                ("company_id", "in", (cls.company.id, False)),
             ]
         )
         if cls.currency_rate:
-            cls.currency_rate.write({"inverse_company_rate": 1.20})
+            cls.currency_rate.write(
+                {"inverse_company_rate": 1.20, "company_id": cls.company.id}
+            )
         else:
             cls.currency_rate = cls.env["res.currency.rate"].create(
                 {
                     "inverse_company_rate": 1.20,
-                    "currency_id": cls.currency_euro.id,
+                    "currency_id": cls.currency_usd.id,
                     "name": fields.Date.today(),
+                    "company_id": cls.company.id,
                 }
             )
+
+        cls.sale_journal = cls.env["account.journal"].create(
+            {
+                "name": "Customer Invoices",
+                "type": "sale",
+                "code": "CINV",
+                "company_id": cls.company.id,
+                "default_account_id": cls.revenue_account.id,
+            }
+        )
+
+        # Partners
+        partner_accounts_vals = {
+            "property_account_receivable_id": cls.receivable_account.id,
+            "property_account_payable_id": cls.payable_account.id,
+        }
+        cls.res_partner_1 = cls.env["res.partner"].create(
+            {"name": "Wood Corner", **partner_accounts_vals}
+        )
+        cls.res_partner_address_1 = cls.env["res.partner"].create(
+            {
+                "name": "Willie Burke",
+                "parent_id": cls.res_partner_1.id,
+                **partner_accounts_vals,
+            }
+        )
+        cls.res_partner_2 = cls.env["res.partner"].create(
+            {"name": "Partner 12", **partner_accounts_vals}
+        )
+
+        # Products
+        product_accounts_vals = {
+            "property_account_income_id": cls.revenue_account.id,
+            "property_account_expense_id": cls.expense_account.id,
+            "company_id": cls.company.id,
+        }
+        cls.product_1 = cls.env["product.product"].create(
+            {
+                "name": "Desk Combination",
+                "invoice_policy": "order",
+                **product_accounts_vals,
+            }
+        )
+        cls.product_2 = cls.env["product.product"].create(
+            {
+                "name": "Conference Chair",
+                "invoice_policy": "order",
+                **product_accounts_vals,
+            }
+        )
+        cls.product_3 = cls.env["product.product"].create(
+            {
+                "name": "Repair Services",
+                "invoice_policy": "order",
+                **product_accounts_vals,
+            }
+        )
+
+        cls.tax = cls.env["account.tax"].create(
+            {
+                "name": "Tax 15",
+                "type_tax_use": "sale",
+                "amount": 20,
+                "company_id": cls.company.id,
+            }
+        )
+
+        # Sale Order
+        cls.pricelist = cls.env["product.pricelist"].create(
+            {
+                "name": "Test EUR Pricelist",
+                "currency_id": cls.currency_euro.id,
+                "company_id": cls.company.id,
+            }
+        )
+        cls.sale_order_1 = cls.env["sale.order"].create(
+            {
+                "partner_id": cls.res_partner_1.id,
+                "partner_invoice_id": cls.res_partner_1.id,
+                "partner_shipping_id": cls.res_partner_1.id,
+                "pricelist_id": cls.pricelist.id,
+                "company_id": cls.company.id,
+            }
+        )
+        cls.order_line_1 = cls.env["sale.order.line"].create(
+            {
+                "order_id": cls.sale_order_1.id,
+                "product_id": cls.product_1.id,
+                "product_uom": cls.product_1.uom_id.id,
+                "product_uom_qty": 10.0,
+                "price_unit": 100.0,
+                "tax_id": cls.tax,
+                "company_id": cls.company.id,
+            }
+        )
+        cls.order_line_2 = cls.env["sale.order.line"].create(
+            {
+                "order_id": cls.sale_order_1.id,
+                "product_id": cls.product_2.id,
+                "product_uom": cls.product_2.uom_id.id,
+                "product_uom_qty": 25.0,
+                "price_unit": 40.0,
+                "tax_id": cls.tax,
+                "company_id": cls.company.id,
+            }
+        )
+        cls.order_line_3 = cls.env["sale.order.line"].create(
+            {
+                "order_id": cls.sale_order_1.id,
+                "product_id": cls.product_3.id,
+                "product_uom": cls.product_3.uom_id.id,
+                "product_uom_qty": 20.0,
+                "price_unit": 50.0,
+                "tax_id": cls.tax,
+                "company_id": cls.company.id,
+            }
+        )
 
         cls.journal_eur_bank = cls.env["account.journal"].create(
             {
@@ -108,6 +228,10 @@ class TestSaleAdvancePayment(BaseCommon):
                 "type": "bank",
                 "code": "111",
                 "currency_id": cls.currency_euro.id,
+                "company_id": cls.company.id,
+                "default_account_id": cls.bank_account.id,
+                "payment_debit_account_id": cls.bank_account.id,
+                "payment_credit_account_id": cls.bank_account.id,
             }
         )
 
@@ -117,6 +241,10 @@ class TestSaleAdvancePayment(BaseCommon):
                 "type": "bank",
                 "code": "222",
                 "currency_id": cls.currency_usd.id,
+                "company_id": cls.company.id,
+                "default_account_id": cls.bank_account.id,
+                "payment_debit_account_id": cls.bank_account.id,
+                "payment_credit_account_id": cls.bank_account.id,
             }
         )
         cls.journal_eur_cash = cls.env["account.journal"].create(
@@ -125,6 +253,10 @@ class TestSaleAdvancePayment(BaseCommon):
                 "type": "cash",
                 "code": "333",
                 "currency_id": cls.currency_euro.id,
+                "company_id": cls.company.id,
+                "default_account_id": cls.cash_account.id,
+                "payment_debit_account_id": cls.cash_account.id,
+                "payment_credit_account_id": cls.cash_account.id,
             }
         )
 
@@ -134,6 +266,10 @@ class TestSaleAdvancePayment(BaseCommon):
                 "type": "cash",
                 "code": "444",
                 "currency_id": cls.currency_usd.id,
+                "company_id": cls.company.id,
+                "default_account_id": cls.cash_account.id,
+                "payment_debit_account_id": cls.cash_account.id,
+                "payment_credit_account_id": cls.cash_account.id,
             }
         )
 
